@@ -1,11 +1,18 @@
 import { useState, useEffect } from "react";
+
 import Sidebar from "./components/Sidebar";
 import Dashboard from "./pages/Dashboard";
 import Portfolio from "./pages/Portfolio";
+import api from "./services/api";
 
 function App() {
+  // Active navigation page
   const [activePage, setActivePage] = useState("Dashboard");
 
+  // Backend connection status
+  const [serverStatus, setServerStatus] = useState("Connecting...");
+
+  // Load saved portfolio holdings
   const [holdings, setHoldings] = useState(() => {
     try {
       const saved = JSON.parse(
@@ -18,6 +25,7 @@ function App() {
     }
   });
 
+  // Save holdings automatically
   useEffect(() => {
     localStorage.setItem(
       "stockintel_holdings",
@@ -25,27 +33,72 @@ function App() {
     );
   }, [holdings]);
 
+  // Check backend connection
+  useEffect(() => {
+    api.get("/health")
+      .then((response) => {
+        if (response.data.status === "healthy") {
+          setServerStatus("Connected");
+        } else {
+          setServerStatus("Unexpected response");
+        }
+      })
+      .catch(() => {
+        setServerStatus("Disconnected");
+      });
+  }, []);
+
   return (
     <div className="flex min-h-screen bg-slate-950 text-white">
+
+      {/* Sidebar */}
 
       <Sidebar
         activePage={activePage}
         setActivePage={setActivePage}
       />
 
+      {/* Main Content */}
+
       <main className="flex-1 min-w-0 p-8">
+
+        {/* Page Heading */}
 
         <h1 className="text-3xl font-bold">
           {activePage}
         </h1>
 
-        <p className="text-slate-400 mt-2 mb-8">
+        <p className="text-slate-400 mt-2 mb-4">
           Welcome to StockIntel
         </p>
+
+        {/* Backend Connection Status */}
+
+        <div className="flex items-center gap-2 mb-8">
+
+          <span
+            className={`w-2.5 h-2.5 rounded-full ${
+              serverStatus === "Connected"
+                ? "bg-emerald-400"
+                : serverStatus === "Connecting..."
+                  ? "bg-amber-400"
+                  : "bg-red-400"
+            }`}
+          />
+
+          <span className="text-sm text-slate-400">
+            Backend: {serverStatus}
+          </span>
+
+        </div>
+
+        {/* Dashboard Page */}
 
         {activePage === "Dashboard" && (
           <Dashboard holdings={holdings} />
         )}
+
+        {/* Portfolio Page */}
 
         {activePage === "My Portfolio" && (
           <Portfolio
