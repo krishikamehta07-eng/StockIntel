@@ -1,10 +1,29 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Sidebar from "./components/Sidebar";
 import Dashboard from "./pages/Dashboard";
 import Portfolio from "./pages/Portfolio";
 
 function App() {
   const [activePage, setActivePage] = useState("Dashboard");
+
+  const [holdings, setHoldings] = useState(() => {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("stockintel_holdings")
+      );
+
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem(
+      "stockintel_holdings",
+      JSON.stringify(holdings)
+    );
+  }, [holdings]);
 
   return (
     <div className="flex min-h-screen bg-slate-950 text-white">
@@ -24,8 +43,16 @@ function App() {
           Welcome to StockIntel
         </p>
 
-        {activePage === "Dashboard" && <Dashboard />}
-        {activePage === "My Portfolio" && <Portfolio />}
+        {activePage === "Dashboard" && (
+          <Dashboard holdings={holdings} />
+        )}
+
+        {activePage === "My Portfolio" && (
+          <Portfolio
+            holdings={holdings}
+            setHoldings={setHoldings}
+          />
+        )}
 
       </main>
 
