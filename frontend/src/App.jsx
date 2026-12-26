@@ -3,7 +3,9 @@ import { useState, useEffect } from "react";
 import Sidebar from "./components/Sidebar";
 import Dashboard from "./pages/Dashboard";
 import Portfolio from "./pages/Portfolio";
+
 import api from "./services/api";
+import { getStockPrice } from "./services/stockService";
 
 function App() {
   // Active navigation page
@@ -11,6 +13,9 @@ function App() {
 
   // Backend connection status
   const [serverStatus, setServerStatus] = useState("Connecting...");
+
+  // Stock market prices
+  const [quotes, setQuotes] = useState({});
 
   // Load saved portfolio holdings
   const [holdings, setHoldings] = useState(() => {
@@ -47,6 +52,48 @@ function App() {
         setServerStatus("Disconnected");
       });
   }, []);
+
+  // Fetch latest available stock prices
+  useEffect(() => {
+    let cancelled = false;
+
+    async function fetchPortfolioPrices() {
+      const uniqueStocks = new Map();
+
+      holdings.forEach((holding) => {
+        const key = `${holding.exchange}:${holding.stock}`;
+
+        uniqueStocks.set(key, holding);
+      });
+
+      const results = await Promise.all(
+        Array.from(uniqueStocks.entries()).map(
+          async ([key, holding]) => {
+            try {
+              const data = await getStockPrice(
+                holding.stock,
+                holding.exchange
+              );
+
+              return [key, data];
+            } catch {
+              return [key, null];
+            }
+          }
+        )
+      );
+
+      if (!cancelled) {
+        setQuotes(Object.fromEntries(results));
+      }
+    }
+
+    fetchPortfolioPrices();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [holdings]);
 
   return (
     <div className="flex min-h-screen bg-slate-950 text-white">
@@ -95,7 +142,10 @@ function App() {
         {/* Dashboard Page */}
 
         {activePage === "Dashboard" && (
-          <Dashboard holdings={holdings} />
+          <Dashboard
+            holdings={holdings}
+            quotes={quotes}
+          />
         )}
 
         {/* Portfolio Page */}
@@ -104,6 +154,7 @@ function App() {
           <Portfolio
             holdings={holdings}
             setHoldings={setHoldings}
+            quotes={quotes}
           />
         )}
 

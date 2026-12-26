@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Plus, Trash2, Pencil, X } from "lucide-react";
+import { getStockPrice } from "../services/stockService";
 
-function Portfolio({ holdings, setHoldings }) {
+function Portfolio({ holdings, setHoldings, quotes = {} }) {
 
   // Form states
   const [stock, setStock] = useState("");
@@ -10,18 +11,30 @@ function Portfolio({ holdings, setHoldings }) {
   const [buyPrice, setBuyPrice] = useState("");
   const [editingId, setEditingId] = useState(null);
 
-  // Reset the form
+  // Validation states
+  const [isChecking, setIsChecking] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  const inputStyle =
+    "w-full bg-slate-950 border border-slate-700 rounded-lg p-3 outline-none focus:border-emerald-400 disabled:opacity-50";
+
+  // Reset form
   function resetForm() {
     setEditingId(null);
     setStock("");
     setExchange("NSE");
     setQuantity("");
     setBuyPrice("");
+    setFormError("");
   }
 
-  // Add or update a holding
-  function addHolding(e) {
+  // Add or update holding
+  async function addHolding(e) {
     e.preventDefault();
+
+    if (isChecking) return;
+
+    setFormError("");
 
     if (
       !stock.trim() ||
@@ -30,50 +43,94 @@ function Portfolio({ holdings, setHoldings }) {
       !Number.isFinite(Number(buyPrice)) ||
       Number(buyPrice) <= 0
     ) {
+      setFormError("Please enter valid stock details.");
       return;
     }
 
     const holdingData = {
-      stock: stock.trim(),
-      exchange: exchange,
+      stock: stock.trim().toUpperCase(),
+      exchange,
       quantity: Number(quantity),
       buyPrice: Number(buyPrice),
     };
 
-    if (editingId !== null) {
+    const existingHolding = holdings.find(
+      (holding) => holding.id === editingId
+    );
+
+    const needsValidation =
+      !existingHolding ||
+      existingHolding.stock !== holdingData.stock ||
+      existingHolding.exchange !== holdingData.exchange;
+
+    setIsChecking(true);
+
+    try {
+
+      // Validate stock using backend
+      if (needsValidation) {
+        const quote = await getStockPrice(
+          holdingData.stock,
+          holdingData.exchange
+        );
+
+        if (
+          !Number.isFinite(quote?.price) ||
+          quote.price <= 0
+        ) {
+          setFormError("No valid market price found.");
+          return;
+        }
+      }
 
       // Update existing holding
-      setHoldings((previousHoldings) =>
-        previousHoldings.map((holding) =>
-          holding.id === editingId
-            ? { ...holding, ...holdingData }
-            : holding
-        )
-      );
+      if (editingId !== null) {
+        setHoldings((previous) =>
+          previous.map((holding) =>
+            holding.id === editingId
+              ? { ...holding, ...holdingData }
+              : holding
+          )
+        );
+      } else {
 
-    } else {
+        // Add new holding
+        setHoldings((previous) => [
+          ...previous,
+          {
+            id: crypto.randomUUID(),
+            ...holdingData,
+          },
+        ]);
+      }
 
-      // Add new holding
-      const newHolding = {
-        id: crypto.randomUUID(),
-        ...holdingData,
-      };
+      resetForm();
 
-      setHoldings((previousHoldings) => [
-        ...previousHoldings,
-        newHolding,
-      ]);
+    } catch (error) {
+
+      if (error.response?.status === 404) {
+        setFormError(
+          "No market data found. Check the stock symbol and exchange."
+        );
+      } else if (error.response?.status === 400) {
+        setFormError(
+          "Invalid stock symbol or exchange format."
+        );
+      } else {
+        setFormError(
+          "Market data is temporarily unavailable. Please try again."
+        );
+      }
+
+    } finally {
+      setIsChecking(false);
     }
-
-    resetForm();
   }
 
   // Delete holding
   function deleteHolding(id) {
-    setHoldings((previousHoldings) =>
-      previousHoldings.filter(
-        (holding) => holding.id !== id
-      )
+    setHoldings((previous) =>
+      previous.filter((holding) => holding.id !== id)
     );
 
     if (editingId === id) {
@@ -88,6 +145,15 @@ function Portfolio({ holdings, setHoldings }) {
     setExchange(holding.exchange);
     setQuantity(String(holding.quantity));
     setBuyPrice(String(holding.buyPrice));
+    setFormError("");
+  }
+
+  // Currency formatting
+  function formatCurrency(amount) {
+    return Number(amount).toLocaleString("en-IN", {
+      style: "currency",
+      currency: "INR",
+    });
   }
 
   // Calculate total invested capital
@@ -96,14 +162,6 @@ function Portfolio({ holdings, setHoldings }) {
       total + holding.quantity * holding.buyPrice,
     0
   );
-
-  // Format currency
-  function formatCurrency(amount) {
-    return amount.toLocaleString("en-IN", {
-      style: "currency",
-      currency: "INR",
-    });
-  }
 
   return (
     <div className="space-y-6">
@@ -147,13 +205,14 @@ function Portfolio({ holdings, setHoldings }) {
         </h2>
 
         <form
-          className="grid grid-cols-1 md:grid-cols-2 gap-5"
           onSubmit={addHolding}
+          className="grid grid-cols-1 md:grid-cols-2 gap-5"
         >
 
           {/* Stock Symbol */}
 
           <div>
+
             <label
               htmlFor="stock"
               className="block text-sm text-slate-400 mb-2"
@@ -169,14 +228,17 @@ function Portfolio({ holdings, setHoldings }) {
               onChange={(e) =>
                 setStock(e.target.value.toUpperCase())
               }
+              disabled={isChecking}
               required
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg p-3 outline-none focus:border-emerald-400"
+              className={inputStyle}
             />
+
           </div>
 
           {/* Exchange */}
 
           <div>
+
             <label
               htmlFor="exchange"
               className="block text-sm text-slate-400 mb-2"
@@ -188,16 +250,19 @@ function Portfolio({ holdings, setHoldings }) {
               id="exchange"
               value={exchange}
               onChange={(e) => setExchange(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg p-3"
+              disabled={isChecking}
+              className={inputStyle}
             >
               <option value="NSE">NSE</option>
               <option value="BSE">BSE</option>
             </select>
+
           </div>
 
           {/* Quantity */}
 
           <div>
+
             <label
               htmlFor="quantity"
               className="block text-sm text-slate-400 mb-2"
@@ -214,13 +279,16 @@ function Portfolio({ holdings, setHoldings }) {
               required
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg p-3 outline-none focus:border-emerald-400"
+              disabled={isChecking}
+              className={inputStyle}
             />
+
           </div>
 
-          {/* Purchase Price */}
+          {/* Buy Price */}
 
           <div>
+
             <label
               htmlFor="buyPrice"
               className="block text-sm text-slate-400 mb-2"
@@ -237,8 +305,10 @@ function Portfolio({ holdings, setHoldings }) {
               required
               value={buyPrice}
               onChange={(e) => setBuyPrice(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg p-3 outline-none focus:border-emerald-400"
+              disabled={isChecking}
+              className={inputStyle}
             />
+
           </div>
 
           {/* Form Buttons */}
@@ -247,31 +317,52 @@ function Portfolio({ holdings, setHoldings }) {
 
             <button
               type="submit"
-              className="flex-1 flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold rounded-lg p-3 cursor-pointer"
+              disabled={isChecking}
+              className="flex-1 flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold rounded-lg p-3 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {editingId !== null ? (
-                <Pencil size={20} />
-              ) : (
-                <Plus size={20} />
-              )}
 
               {editingId !== null
-                ? "Update Holding"
-                : "Add Holding"}
+                ? <Pencil size={20} />
+                : <Plus size={20} />
+              }
+
+              {isChecking
+                ? "Verifying stock..."
+                : editingId !== null
+                  ? "Update Holding"
+                  : "Add Holding"
+              }
+
             </button>
 
             {editingId !== null && (
+
               <button
                 type="button"
                 onClick={resetForm}
-                className="flex items-center justify-center gap-2 bg-slate-700 hover:bg-slate-600 rounded-lg px-5 cursor-pointer"
+                disabled={isChecking}
+                className="flex items-center gap-2 bg-slate-700 hover:bg-slate-600 rounded-lg px-5 cursor-pointer disabled:opacity-50"
               >
                 <X size={18} />
                 Cancel
               </button>
+
             )}
 
           </div>
+
+          {/* Validation Error */}
+
+          {formError && (
+
+            <p
+              role="alert"
+              className="md:col-span-2 text-red-400 bg-red-500/10 rounded-lg p-3 text-sm"
+            >
+              {formError}
+            </p>
+
+          )}
 
         </form>
 
@@ -281,9 +372,13 @@ function Portfolio({ holdings, setHoldings }) {
 
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
 
-        <h2 className="text-xl font-semibold mb-5">
+        <h2 className="text-xl font-semibold mb-2">
           Your Holdings
         </h2>
+
+        <p className="text-sm text-slate-400 mb-6">
+          Latest available daily market prices from Yahoo Finance.
+        </p>
 
         {holdings.length === 0 ? (
 
@@ -295,16 +390,19 @@ function Portfolio({ holdings, setHoldings }) {
 
           <div className="overflow-x-auto">
 
-            <table className="w-full text-left">
+            <table className="w-full text-left whitespace-nowrap">
 
               <thead className="text-slate-400 border-b border-slate-700">
 
                 <tr>
                   <th className="p-3">Stock</th>
-                  <th className="p-3">Exchange</th>
-                  <th className="p-3">Quantity</th>
+                  <th className="p-3">Qty</th>
                   <th className="p-3">Buy Price</th>
-                  <th className="p-3">Invested Amount</th>
+                  <th className="p-3">Latest Price</th>
+                  <th className="p-3">Invested</th>
+                  <th className="p-3">Market Value</th>
+                  <th className="p-3">Profit/Loss</th>
+                  <th className="p-3">Returns</th>
                   <th className="p-3">Actions</th>
                 </tr>
 
@@ -312,64 +410,166 @@ function Portfolio({ holdings, setHoldings }) {
 
               <tbody>
 
-                {holdings.map((holding) => (
+                {holdings.map((holding) => {
 
-                  <tr
-                    key={holding.id}
-                    className="border-b border-slate-800 hover:bg-slate-800 transition-colors"
-                  >
+                  const key =
+                    `${holding.exchange}:${holding.stock}`;
 
-                    <td className="p-3 font-semibold">
-                      {holding.stock}
-                    </td>
+                  const quote = quotes[key];
 
-                    <td className="p-3">
-                      {holding.exchange}
-                    </td>
+                  const hasPrice =
+                    Number.isFinite(quote?.price) &&
+                    quote.price > 0;
 
-                    <td className="p-3">
-                      {holding.quantity}
-                    </td>
+                  const invested =
+                    holding.quantity * holding.buyPrice;
 
-                    <td className="p-3">
-                      {formatCurrency(holding.buyPrice)}
-                    </td>
+                  const marketValue = hasPrice
+                    ? holding.quantity * quote.price
+                    : null;
 
-                    <td className="p-3 text-emerald-400">
-                      {formatCurrency(
-                        holding.quantity * holding.buyPrice
-                      )}
-                    </td>
+                  const profitLoss = hasPrice
+                    ? marketValue - invested
+                    : null;
 
-                    <td className="p-3">
+                  const returns = hasPrice && invested > 0
+                    ? (profitLoss / invested) * 100
+                    : null;
 
-                      <div className="flex items-center gap-4">
+                  const profitColor =
+                    profitLoss === null
+                      ? "text-slate-400"
+                      : profitLoss >= 0
+                        ? "text-emerald-400"
+                        : "text-red-400";
 
-                        <button
-                          onClick={() => editHolding(holding)}
-                          title="Edit holding"
-                          aria-label={`Edit ${holding.stock}`}
-                          className="text-blue-400 hover:text-blue-300 cursor-pointer"
-                        >
-                          <Pencil size={18} />
-                        </button>
+                  return (
 
-                        <button
-                          onClick={() => deleteHolding(holding.id)}
-                          title="Delete holding"
-                          aria-label={`Delete ${holding.stock}`}
-                          className="text-red-400 hover:text-red-300 cursor-pointer"
-                        >
-                          <Trash2 size={18} />
-                        </button>
+                    <tr
+                      key={holding.id}
+                      className="border-b border-slate-800 hover:bg-slate-800 transition-colors"
+                    >
 
-                      </div>
+                      {/* Stock */}
 
-                    </td>
+                      <td className="p-3">
 
-                  </tr>
+                        <p className="font-semibold">
+                          {holding.stock}
+                        </p>
 
-                ))}
+                        <p className="text-xs text-slate-400">
+                          {holding.exchange}
+                        </p>
+
+                      </td>
+
+                      {/* Quantity */}
+
+                      <td className="p-3">
+                        {holding.quantity}
+                      </td>
+
+                      {/* Purchase Price */}
+
+                      <td className="p-3">
+                        {formatCurrency(holding.buyPrice)}
+                      </td>
+
+                      {/* Latest Market Price */}
+
+                      <td className="p-3">
+
+                        {hasPrice
+                          ? formatCurrency(quote.price)
+                          : quote === undefined
+                            ? "Loading..."
+                            : "N/A"
+                        }
+
+                        {hasPrice && (
+
+                          <p className="text-xs text-slate-400">
+                            {quote.trading_date}
+                          </p>
+
+                        )}
+
+                      </td>
+
+                      {/* Invested Amount */}
+
+                      <td className="p-3">
+                        {formatCurrency(invested)}
+                      </td>
+
+                      {/* Market Value */}
+
+                      <td className="p-3">
+
+                        {hasPrice
+                          ? formatCurrency(marketValue)
+                          : "N/A"
+                        }
+
+                      </td>
+
+                      {/* Profit or Loss */}
+
+                      <td className={`p-3 font-medium ${profitColor}`}>
+
+                        {profitLoss !== null
+                          ? formatCurrency(profitLoss)
+                          : "N/A"
+                        }
+
+                      </td>
+
+                      {/* Returns */}
+
+                      <td className={`p-3 font-medium ${profitColor}`}>
+
+                        {returns !== null
+                          ? `${returns.toFixed(2)}%`
+                          : "N/A"
+                        }
+
+                      </td>
+
+                      {/* Actions */}
+
+                      <td className="p-3">
+
+                        <div className="flex items-center gap-4">
+
+                          <button
+                            onClick={() => editHolding(holding)}
+                            title="Edit holding"
+                            aria-label={`Edit ${holding.stock}`}
+                            disabled={isChecking}
+                            className="text-blue-400 hover:text-blue-300 cursor-pointer disabled:opacity-50"
+                          >
+                            <Pencil size={18} />
+                          </button>
+
+                          <button
+                            onClick={() => deleteHolding(holding.id)}
+                            title="Delete holding"
+                            aria-label={`Delete ${holding.stock}`}
+                            disabled={isChecking}
+                            className="text-red-400 hover:text-red-300 cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+
+                        </div>
+
+                      </td>
+
+                    </tr>
+
+                  );
+                })}
 
               </tbody>
 

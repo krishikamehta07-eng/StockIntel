@@ -1,5 +1,8 @@
-from fastapi import FastAPI
+import re
+
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from market_data import get_stock_price
 
 app = FastAPI(
     title="StockIntel API",
@@ -7,7 +10,6 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Allow frontend requests
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -32,3 +34,37 @@ def health_check():
     return {
         "status": "healthy"
     }
+
+
+@app.get("/stocks/{symbol}")
+def stock_price(symbol: str, exchange: str = "NSE"):
+
+    symbol = symbol.strip().upper()
+    exchange = exchange.strip().upper()
+
+    if exchange not in ["NSE", "BSE"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported exchange"
+        )
+
+    if not re.fullmatch(r"[A-Z0-9&._-]{1,30}", symbol):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid stock symbol format"
+        )
+
+    try:
+        return get_stock_price(symbol, exchange)
+
+    except ValueError:
+        raise HTTPException(
+            status_code=404,
+            detail="Insufficient data for this stock"
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Market data temporarily unavailable"
+        )

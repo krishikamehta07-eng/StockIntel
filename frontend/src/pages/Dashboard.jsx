@@ -14,16 +14,45 @@ import {
   Legend,
 } from "recharts";
 
-function Dashboard({ holdings = [] }) {
+function Dashboard({ holdings = [], quotes = {} }) {
 
-  // Calculate total invested capital
+  // Total invested capital
   const totalInvested = holdings.reduce(
     (total, holding) =>
       total + holding.quantity * holding.buyPrice,
     0
   );
 
-  // Format currency
+  // Check available market prices
+  const pricedHoldings = holdings.filter((holding) => {
+    const quote = quotes[`${holding.exchange}:${holding.stock}`];
+
+    return Number.isFinite(quote?.price) && quote.price > 0;
+  });
+
+  const allPricesAvailable =
+    pricedHoldings.length === holdings.length;
+
+  // Calculate portfolio market value
+  const totalMarketValue = allPricesAvailable
+    ? holdings.reduce((total, holding) => {
+        const quote = quotes[`${holding.exchange}:${holding.stock}`];
+
+        return total + holding.quantity * quote.price;
+      }, 0)
+    : null;
+
+  // Calculate total unrealized profit/loss
+  const totalProfitLoss = totalMarketValue !== null
+    ? totalMarketValue - totalInvested
+    : null;
+
+  // Calculate percentage returns
+  const totalReturns =
+    totalProfitLoss !== null && totalInvested > 0
+      ? (totalProfitLoss / totalInvested) * 100
+      : null;
+
   function formatCurrency(amount) {
     return Number(amount).toLocaleString("en-IN", {
       style: "currency",
@@ -31,7 +60,7 @@ function Dashboard({ holdings = [] }) {
     });
   }
 
-  // Group multiple entries of the same stock
+  // Prepare portfolio allocation
   const groupedHoldings = holdings.reduce((result, holding) => {
     const name = `${holding.stock} (${holding.exchange})`;
 
@@ -42,7 +71,6 @@ function Dashboard({ holdings = [] }) {
     return result;
   }, Object.create(null));
 
-  // Prepare chart data
   const chartData = Object.entries(groupedHoldings).map(
     ([name, value]) => ({
       name,
@@ -50,7 +78,6 @@ function Dashboard({ holdings = [] }) {
     })
   );
 
-  // Chart colors
   const COLORS = [
     "#10b981",
     "#3b82f6",
@@ -61,11 +88,12 @@ function Dashboard({ holdings = [] }) {
     "#ec4899",
   ];
 
-  // Dashboard overview cards
   const stats = [
     {
       title: "Portfolio Value",
-      value: "N/A",
+      value: totalMarketValue !== null
+        ? formatCurrency(totalMarketValue)
+        : "N/A",
       icon: Wallet,
       color: "text-emerald-400",
     },
@@ -77,9 +105,15 @@ function Dashboard({ holdings = [] }) {
     },
     {
       title: "Total Returns",
-      value: "N/A",
+      value: totalReturns !== null
+        ? `${totalReturns.toFixed(2)}%`
+        : "N/A",
       icon: TrendingUp,
-      color: "text-emerald-400",
+      color: totalReturns === null
+        ? "text-slate-400"
+        : totalReturns >= 0
+          ? "text-emerald-400"
+          : "text-red-400",
     },
     {
       title: "Portfolio Health",
@@ -113,7 +147,7 @@ function Dashboard({ holdings = [] }) {
 
             </div>
 
-            <h2 className="text-2xl font-bold text-white">
+            <h2 className={`text-2xl font-bold ${color}`}>
               {value}
             </h2>
 
@@ -123,7 +157,43 @@ function Dashboard({ holdings = [] }) {
 
       </div>
 
-      {/* Portfolio Allocation Chart */}
+      {/* Total Profit/Loss */}
+
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
+
+        <p className="text-sm text-slate-400">
+          Total Unrealized Profit/Loss
+        </p>
+
+        <h2
+          className={`text-3xl font-bold mt-2 ${
+            totalProfitLoss === null
+              ? "text-slate-400"
+              : totalProfitLoss >= 0
+                ? "text-emerald-400"
+                : "text-red-400"
+          }`}
+        >
+          {totalProfitLoss !== null
+            ? formatCurrency(totalProfitLoss)
+            : "N/A"}
+        </h2>
+
+        <p className="text-xs text-slate-400 mt-3">
+          Based on latest available daily market prices.
+          Excludes dividends and transaction costs.
+        </p>
+
+        {!allPricesAvailable && (
+          <p className="text-sm text-amber-400 mt-3">
+            Prices available for {pricedHoldings.length} of{" "}
+            {holdings.length} holdings. Complete valuation is unavailable.
+          </p>
+        )}
+
+      </div>
+
+      {/* Portfolio Allocation */}
 
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
 
@@ -138,11 +208,9 @@ function Dashboard({ holdings = [] }) {
         {chartData.length === 0 ? (
 
           <div className="h-80 flex items-center justify-center">
-
             <p className="text-slate-400">
               Add stocks to view your portfolio allocation.
             </p>
-
           </div>
 
         ) : (
@@ -185,16 +253,10 @@ function Dashboard({ holdings = [] }) {
                   borderRadius: "10px",
                   color: "#ffffff",
                 }}
-                itemStyle={{
-                  color: "#ffffff",
-                }}
+                itemStyle={{ color: "#ffffff" }}
               />
 
-              <Legend
-                wrapperStyle={{
-                  fontSize: "13px",
-                }}
-              />
+              <Legend wrapperStyle={{ fontSize: "13px" }} />
 
             </PieChart>
 
